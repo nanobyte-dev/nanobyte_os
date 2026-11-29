@@ -1,6 +1,7 @@
 import os
 import re
 import subprocess
+import tempfile
 import time
 from ctypes import LittleEndianStructure, c_uint8, c_uint16, c_uint32, sizeof
 from decimal import Decimal
@@ -24,6 +25,7 @@ TARGET_ENVIRONMENT: Environment
 env:Environment = TARGET_ENVIRONMENT
 
 SECTOR_SIZE = 512
+FAT_FILESYSTEMS = ('fat12', 'fat16', 'fat32')
 
 def run(*command, env=None):
     """
@@ -41,8 +43,12 @@ def generate_image_file(target: str, size_sectors: int):
         fout.write(bytes(size_sectors * SECTOR_SIZE))
         fout.close()
 
-def create_filesystem(target: str, filesystem, reserved_sectors=0, offset=0):
-    if filesystem in ['fat12', 'fat16', 'fat32']:
+def create_filesystem(target: str, filesystem, reserved_sectors=0, offset=0, contents=None):
+    """
+    Formats the file system. For ext2, `contents` is a directory to fill it from (mke2fs -d), so the files
+    go in without mounting it.
+    """
+    if filesystem in FAT_FILESYSTEMS:
         reserved_sectors += 1
         if filesystem == 'fat32':
             reserved_sectors += 1
@@ -57,6 +63,7 @@ def create_filesystem(target: str, filesystem, reserved_sectors=0, offset=0):
         run('mkfs.ext2',
             '-L', 'NBOS',                   # label
             '-E', f'offset={offset * SECTOR_SIZE}',
+            *(['-d', contents] if contents else []),
             target)
     else:
         raise ValueError('Unsupported filesystem ' + filesystem)
@@ -149,6 +156,23 @@ def copy_files_to_dir(root: str, entries):
         else:
             print('    ... copying', path)
             copy2(src, dst)
+
+
+def create_filesystem_mountless(target: str, filesystem, entries, offset=0):
+    """
+    Creates the file system with the files already in it, without mounting anything: no sudo, and it
+    works in containers, in WSL and on macOS.
+    """
+    if filesystem in FAT_FILESYSTEMS:
+        create_filesystem(target, filesystem, offset=offset)
+        copy_files_mtools(target, entries, offset=offset)
+    elif filesystem == 'ext2':
+        # mke2fs fills a new file system from a directory, so gather the files in one first
+        with tempfile.TemporaryDirectory() as contents:
+            copy_files_to_dir(contents, entries)
+            create_filesystem(target, filesystem, offset=offset, contents=contents)
+    else:
+        raise ValueError(f"mountMethod 'mountless' doesn't support {filesystem}; use 'guestfs' or 'mount'")
 
 
 def build_floppy(image, stage1, stage2, kernel, files, env):
@@ -351,14 +375,15 @@ def build_disk(image, mbr, stage1, stage2, kernel, files, env):
     print(f"> installing MBR...")
     install_mbr(image, mbr)
 
-    if mount_method == 'mtools' and file_system not in ['fat12', 'fat16', 'fat32']:
-        raise ValueError(f"mountMethod 'mtools' only supports FAT; use 'guestfs' or 'mount' for {file_system}")
-
     entries = image_files(kernel, files, env)
 
     # create file system
-    print(f"> formatting file using {file_system}...")
-    create_filesystem(image, file_system, offset=partition_offset)
+    if mount_method == 'mountless':
+        print(f"> creating the {file_system} file system with the files in it...")
+        create_filesystem_mountless(image, file_system, entries, offset=partition_offset)
+    else:
+        print(f"> formatting file using {file_system}...")
+        create_filesystem(image, file_system, offset=partition_offset)
 
     # install stage1
     print(f"> installing stage1...")
@@ -368,9 +393,7 @@ def build_disk(image, mbr, stage1, stage2, kernel, files, env):
     print(f"> installing stage2...")
     install_stage2(image, stage2, offset=1, limit=partition_offset)
 
-    if mount_method == 'mtools':
-        print(f"> copying files...")
-        copy_files_mtools(image, entries, offset=partition_offset)
+    if mount_method == 'mountless':
         return
 
     tempdir_name = 'tmp_mount_{0}'.format(int(time.time()))

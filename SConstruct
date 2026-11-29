@@ -33,8 +33,8 @@ VARS.AddVariables(
 
     EnumVariable("mountMethod",
                  help="How files are copied into the disk image",
-                 default="mtools",
-                 allowed_values=("mtools", "guestfs", "mount"))
+                 default="mountless",
+                 allowed_values=("mountless", "guestfs", "mount"))
     )
 VARS.Add("imageSize", 
          help="The size of the image, will be rounded up to the nearest multiple of 512. " +

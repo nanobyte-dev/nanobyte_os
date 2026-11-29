@@ -60,9 +60,9 @@ if [ -t 0 ] && [ -t 1 ]; then
 fi
 
 # Mount the repo at the same path as on the host, so paths in error messages match.
-# The disk image can only be built with mtools here, mounting doesn't work in a container.
+# The disk image can only be built with the mountless method here, mounting doesn't work in a container.
 exec "$DOCKER" run --rm "${RUN_OPTS[@]}" \
     -e HOME=/tmp \
     -v "$PWD:$PWD" -w "$PWD" \
     "$IMAGE" \
-    scons toolchain=/opt/toolchains mountMethod=mtools "$@"
+    scons toolchain=/opt/toolchains mountMethod=mountless "$@"

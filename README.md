@@ -42,13 +42,13 @@ If you'd rather not install everything on your machine, `./build-docker.sh` runs
 
 The first run builds a local `nanobyte-build` image with the dependencies and the cross compiler, which takes a while. Later runs reuse it. When the files it's built from change (`scripts/docker/Dockerfile`, `scripts/install_deps.sh`, `scripts/deps/debian.txt`, `scripts/setup_toolchain.sh`), the script builds a new image and lists the old ones, which you can delete.
 
-The container always uses the `mtools` mount method. To run the OS, use `scripts/run.sh` on your machine (it needs `qemu-system-x86`), for example `scripts/run.sh disk build/i686_debug/image.img`. `scons run` would rebuild everything with your local toolchain.
+The container always uses the `mountless` mount method. To run the OS, use `scripts/run.sh` on your machine (it needs `qemu-system-x86`), for example `scripts/run.sh disk build/i686_debug/image.img`. `scons run` would rebuild everything with your local toolchain.
 
 ### Mount methods
 
 The `mountMethod` variable in `build_scripts/config.py` sets how files are copied into the disk image:
 
-* `mtools` (default) writes the file system directly with `mtools`, without mounting anything. No sudo, works in WSL, containers and on macOS. FAT only.
+* `mountless` (default) creates the file system with the files already in it, without mounting anything: `mtools` writes them into FAT, `mkfs.ext2 -d` fills ext2 from a directory. No sudo, and it works in WSL and containers, and on macOS for FAT. ext2 needs `mkfs.ext2` from e2fsprogs.
 
 * `guestfs` mounts the image with `guestmount` (libguestfs), without sudo. Use it if your distro has no `mtools`; install libguestfs yourself (`libguestfs-tools` on Debian/Ubuntu, `guestfs-tools` on Fedora and openSUSE, `libguestfs` on Arch). It doesn't work properly on some systems, most notably WSL.
 
